@@ -33,7 +33,6 @@
     "switchboard",
     "agent-messaging"
   ],
-  "icon": "./assets/logo.png",
   "documentationUrl": "https://www.mailopoly.com/mcp/",
   "supportUrl": "https://www.mailopoly.com/support/",
   "privacyPolicyUrl": "https://www.mailopoly.com/privacy/",
