@@ -1,0 +1,68 @@
+name: Build the claude-directory branch
+
+# The Claude plugin directory refuses a first version that ships any image
+# file, so it follows the branch `claude-directory` instead of `main`.
+# That branch is `main` without images: the logo stays on `main` for Cursor,
+# Codex and Claude Code installs. Do not commit to `claude-directory` by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-directory-branch
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the tree without images
+        run: |
+          set -euo pipefail
+          git rm -q -r assets .github
+          jq 'del(.icon)' .claude-plugin/plugin.json > manifest.tmp
+          mv manifest.tmp .claude-plugin/plugin.json
+          jq 'del(.interface.logo)' .codex-plugin/plugin.json > manifest.tmp
+          mv manifest.tmp .codex-plugin/plugin.json
+          jq 'del(.logo)' .cursor-plugin/plugin.json > manifest.tmp
+          mv manifest.tmp .cursor-plugin/plugin.json
+          git add -A
+          left=$(git ls-files | grep -E -i '\.(png|jpe?g|gif|webp|svg|ico|ttf|otf|woff2?)$' || true)
+          if [ -n "$left" ]; then
+            echo "Image or font files remain:"
+            echo "$left"
+            exit 1
+          fi
+
+      - name: Commit and push when the tree changed
+        run: |
+          set -euo pipefail
+          tree=$(git write-tree)
+          parent=""
+          if git rev-parse -q --verify origin/claude-directory >/dev/null; then
+            parent=$(git rev-parse origin/claude-directory)
+            if [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
+              echo "claude-directory already matches main; nothing to push."
+              exit 0
+            fi
+          fi
+          export GIT_AUTHOR_NAME="github-actions[bot]"
+          export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          message="Directory build of main at ${GITHUB_SHA::7}"
+          if [ -n "$parent" ]; then
+            commit=$(git commit-tree "$tree" -p "$parent" -m "$message")
+          else
+            commit=$(git commit-tree "$tree" -m "$message")
+          fi
+          git push origin "$commit:refs/heads/claude-directory"
