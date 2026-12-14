@@ -1,9 +1,12 @@
 name: Build the claude-directory branch
 
 # The Claude plugin directory refuses a first version that ships any image
-# file, so it follows the branch `claude-directory` instead of `main`.
-# That branch is `main` without images: the logo stays on `main` for Cursor,
-# Codex and Claude Code installs. Do not commit to `claude-directory` by hand.
+# file, and its text check refuses plugin text that holds install steps,
+# commands, settings-file names, bare web addresses or email addresses.
+# So it follows the branch `claude-directory` instead of `main`: the Claude
+# plugin only, with no images, and with the plain README and sign-in skill
+# kept in `directory-edition/`. `main` keeps the logo, the Cursor and Codex
+# manifests and the full README. Do not commit to `claude-directory` by hand.
 
 on:
   push:
@@ -25,23 +28,44 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build the tree without images
+      - name: Build the directory edition
         run: |
           set -euo pipefail
-          git rm -q -r assets .github
-          jq 'del(.icon)' .claude-plugin/plugin.json > manifest.tmp
+          cp directory-edition/README.md README.md
+          cp directory-edition/skills/connect-mailopoly/SKILL.md skills/connect-mailopoly/SKILL.md
+          git rm -q -r assets .github directory-edition .codex-plugin .cursor-plugin
+          git rm -q mcp.json .gitignore CHANGELOG.md .claude-plugin/marketplace.json
+          jq 'del(.icon, ."$schema", .mcpServers, .repository, .author.email, .documentationUrl, .supportUrl, .termsOfServiceUrl)' .claude-plugin/plugin.json > manifest.tmp
           mv manifest.tmp .claude-plugin/plugin.json
-          jq 'del(.interface.logo)' .codex-plugin/plugin.json > manifest.tmp
-          mv manifest.tmp .codex-plugin/plugin.json
-          jq 'del(.logo)' .cursor-plugin/plugin.json > manifest.tmp
-          mv manifest.tmp .cursor-plugin/plugin.json
           git add -A
-          left=$(git ls-files | grep -E -i '\.(png|jpe?g|gif|webp|svg|ico|ttf|otf|woff2?)$' || true)
-          if [ -n "$left" ]; then
-            echo "Image or font files remain:"
-            echo "$left"
+
+      - name: Check the directory edition
+        run: |
+          set -euo pipefail
+          expected=".claude-plugin/plugin.json
+          .mcp.json
+          LICENSE
+          README.md
+          skills/connect-mailopoly/SKILL.md"
+          actual=$(git ls-files | sort)
+          wanted=$(echo "$expected" | sed 's/^ *//' | sort)
+          if [ "$actual" != "$wanted" ]; then
+            echo "The directory edition holds other files than expected:"
+            echo "$actual"
             exit 1
           fi
+          bad=0
+          for f in README.md skills/connect-mailopoly/SKILL.md; do
+            if grep -n -i -E '`|(^|[^(])https?://|(^|[^/])www\.|@|install|download|upload|\$|(^|[^-])--[a-z]|settings|\.json|\.env|token|password|marketplace' "$f"; then
+              echo "Text the directory's check refuses is in $f (lines above)."
+              bad=1
+            fi
+          done
+          if jq -e 'has("$schema") or has("mcpServers") or has("icon") or has("repository") or has("documentationUrl") or has("supportUrl") or has("termsOfServiceUrl") or (.author | has("email"))' .claude-plugin/plugin.json > /dev/null; then
+            echo "A field left out of the directory manifest is back."
+            bad=1
+          fi
+          exit "$bad"
 
       - name: Commit and push when the tree changed
         run: |
